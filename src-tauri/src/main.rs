@@ -55,6 +55,14 @@ fn open_source_page() -> Result<(), String> {
     r.map(|_| ()).map_err(|e| e.to_string())
 }
 
+/// Check whether a session-provided OpenAI key is available without exposing it to the WebView.
+#[tauri::command]
+fn openai_key_available() -> bool {
+    std::env::var("OPENAI_API_KEY")
+        .map(|key| !key.trim().is_empty())
+        .unwrap_or(false)
+}
+
 fn main() {
     tauri::Builder::default()
         // a second launch (a file opened from Explorer while PhotoPane runs) brings this window forward and
@@ -93,7 +101,7 @@ fn main() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![startup_files, associate_psd, open_source_page])
+        .invoke_handler(tauri::generate_handler![startup_files, associate_psd, open_source_page, openai_key_available])
         .build(tauri::generate_context!())
         .expect("error while building PhotoPane")
         .run(|_app, _event| {
