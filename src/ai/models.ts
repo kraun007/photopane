@@ -123,7 +123,11 @@ export async function fetchModelBytes(
   const info = LOCAL_MODELS[id];
   const cache = await openCache();
   const hit = cache ? await cache.match(info.url).catch(() => undefined) : undefined;
-  if (hit) return hit.arrayBuffer();
+  if (hit) {
+    const cached = await hit.arrayBuffer();
+    if (cached.byteLength === info.bytes) return cached;
+    await cache?.delete(info.url);
+  }
 
   let r: Response;
   try {
@@ -146,6 +150,7 @@ export async function fetchModelBytes(
       }
       const { done, value } = await reader.read();
       if (done) break;
+      if (got + value.length > info.bytes) throw new Error('Model exceeds expected size');
       parts.push(value);
       got += value.length;
       if (total) onProgress?.(Math.min(1, got / total));
@@ -157,6 +162,7 @@ export async function fetchModelBytes(
   }
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
 
+  if (got !== info.bytes) throw new Error('Unexpected model size');
   const buf = new Uint8Array(got);
   let off = 0;
   for (const p of parts) { buf.set(p, off); off += p.length; }
