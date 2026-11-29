@@ -6,6 +6,7 @@
 import { app } from '../app';
 import { t } from '../i18n';
 import { recordSpent, dayKey } from './usage';
+import { hasWebGpu } from './models';
 
 export type Service = 'stability' | 'topaz';
 export const NAME: Record<Service, string> = { stability: 'Stability AI', topaz: 'Topaz Labs' };
@@ -27,12 +28,23 @@ export class NeedKeyError extends Error {
   constructor(public service: Service) { super('API key needed: ' + service); }
 }
 
+/** Upscaling: local Real-ESRGAN, local RealPLKSR, Topaz Labs, or Stability AI. */
+export type UpscaleEngine = 'local' | 'localPhoto' | 'topaz' | 'stability';
+/** Background removal & Select Subject: accurate local model (BiRefNet), faster local (IS-Net), or Stability AI. */
+export type SubjectEngine = 'local' | 'localFast' | 'stability';
+
 export interface AiSettings {
-  stabilityKey?: string; topazKey?: string; upscaleEngine?: 'local' | 'topaz' | 'stability';
+  stabilityKey?: string;
+  topazKey?: string;
+  upscaleEngine?: UpscaleEngine;
+  subjectEngine?: SubjectEngine;
   /** the period the settings show PhotoPane's spending for: days, or 'all' */
   usagePeriod?: '7' | '30' | 'all';
 }
 export const aiSettings = (): AiSettings => (app.settings.ai ||= {});
+export const defaultUpscaleEngine = (): UpscaleEngine => aiSettings().upscaleEngine || 'local';
+/** Default to BiRefNet where WebGPU is available, otherwise lighter IS-Net for CPU. */
+export const defaultSubjectEngine = (): SubjectEngine => aiSettings().subjectEngine || (hasWebGpu() ? 'local' : 'localFast');
 export const keyOf = (s: Service) => (s === 'stability' ? aiSettings().stabilityKey : aiSettings().topazKey);
 export const hasKey = (s: Service) => !!keyOf(s);
 

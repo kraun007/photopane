@@ -276,7 +276,7 @@ export class CropTool extends Tool<CropOpts> {
     const extends_ = r.x < 0 || r.y < 0 || r.x + r.w > d.width || r.y + r.h > d.height;
     // AI outpainting: what Stability would refuse is said before the crop is made, the frame stays to be changed
     if (extends_ && this.o.fill === 'ai' && !px) {
-      if (!hasKey('stability')) { toast(t('ai.needKey', 'Stability AI'), 'error', 4000); aiSettingsDialog(); return; }
+      if (!hasKey('stability')) { toast(t('ai.needKey', 'Stability AI'), 'error', 4000); aiSettingsDialog(undefined, 'cloud'); return; }
       const plan = outpaintPlan(d.width, d.height, r);
       if (typeof plan === 'string') { toast(plan, 'error', 6000); return; }
       // what it costs, asked before the crop is made (cancelled, the frame stays as it was)

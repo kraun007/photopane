@@ -420,7 +420,31 @@ kbd { font: 11px var(--font); background: var(--fill-hover); border-radius: 4px;
 .busy-text { color: var(--text); }
 .busy-bar { width: 100%; height: 4px; border-radius: 2px; background: var(--fill); overflow: hidden; visibility: hidden; }
 .busy-fill { height: 100%; width: 0; background: var(--accent); transition: width 0.15s; }
-.ai-settings { display: flex; flex-direction: column; gap: 8px; }
+.ai-settings { display: flex; flex-direction: column; gap: 10px; }
+.ai-tabs { width: 100%; }
+.ai-tabs .seg-btn { flex: 1; height: 26px; font-size: 12.5px; }
+.ai-pane { display: flex; flex-direction: column; gap: 10px; }
+.ai-pane-note { line-height: 1.45; }
+.ai-model-groups { display: flex; flex-direction: column; gap: 10px; }
+.ai-model-group { display: flex; flex-direction: column; gap: 5px; }
+.ai-group-head { margin: 0; padding: 0; border: 0; }
+.ai-models { display: flex; flex-direction: column; border-radius: 8px; background: var(--fill); overflow: hidden; }
+.ai-model-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 8px 6px 11px; border-bottom: 1px solid var(--sep); }
+.ai-model-row:last-child { border-bottom: 0; }
+.ai-model-title { font-weight: 500; white-space: nowrap; }
+.ai-model-right { display: flex; align-items: center; gap: 6px; flex: none; font-variant-numeric: tabular-nums; }
+.ai-model-ok { color: var(--accent); display: inline-flex; align-items: center; }
+.ai-cache-act { width: 24px; height: 24px; flex: none; opacity: 0.72; }
+.ai-cache-act:hover { opacity: 1; }
+.ai-cache-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px; }
+.ai-svc { display: flex; flex-direction: column; gap: 5px; }
+.ai-svc-head { display: flex; align-items: center; }
+.ai-svc-title { display: inline-flex; align-items: center; gap: 5px; cursor: default; }
+.ai-svc-name { color: var(--text); font-weight: 500; }
+.ai-svc-info { color: var(--text3); display: inline-flex; align-items: center; transition: color 0.12s; }
+.ai-svc-title:hover .ai-svc-info { color: var(--text2); }
+.ai-usage-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 8px; border-top: 1px solid var(--sep); }
+.ai-usage-head .adj-section { margin: 0; padding: 0; border: 0; }
 .ai-label { color: var(--text2); margin-top: 4px; }
 .ai-key { display: flex; gap: 6px; }
 .ai-key .text-input { flex: 1; font-family: ui-monospace, monospace; }

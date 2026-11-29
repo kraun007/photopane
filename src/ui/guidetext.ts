@@ -621,29 +621,29 @@ export const GUIDE: GuideSection[] = [
   {
     id: 'ai', t: ['ИИ-функции', 'AI features'],
     intro: [
-      'Облачные ИИ-инструменты работают через ваши собственные API-ключи Stability AI и Topaz Labs (Редактирование → Настройки ИИ, Ctrl+K) и списывают кредиты вашего аккаунта. Ключи хранятся только на вашем компьютере, а изображение отправляется в сервис исключительно по вашей команде. Перед отправкой PhotoPane проверяет, подходит ли картинка под ограничения сервиса, и заранее предупреждает, если что-то не так.',
-      'Cloud AI tools run on your own Stability AI and Topaz Labs API keys (Edit → AI Settings, Ctrl+K) and use credits from your account. Your keys never leave your computer, and images are only sent when you explicitly start an operation. Before uploading anything, PhotoPane checks whether the image meets the service\'s limits and lets you know right away if it doesn\'t.',
+      'Увеличение разрешения, удаление фона и выделение объекта работают локально на вашем компьютере без ключей и интернета — каждая модель скачивается один раз при первом запуске и хранится в кэше (посмотреть занятое место и очистить кэш можно в Редактирование → Настройки ИИ, Ctrl+K).\n\nОблачные сервисы Stability AI и Topaz Labs подключаются по желанию через ваши собственные API-ключи и списывают кредиты аккаунта. Ключи хранятся только на вашем компьютере, а изображение отправляется в сервис исключительно по вашей команде.',
+      'Upscaling, background removal, and subject selection run locally on your computer without keys or internet access — each model is downloaded once on first use and cached (view or clear cached models in Edit → AI Settings, Ctrl+K).\n\nCloud services (Stability AI and Topaz Labs) are optional and run on your own API keys. Your keys never leave your computer, and images are only sent when you explicitly start a cloud operation.',
     ],
     items: [
       {
         t: ['Увеличить разрешение (ИИ)', 'Upscale (AI)'],
         d: [
-          'Увеличивает изображение в 2× или 4×, бережно восстанавливая мелкие детали. Локальная модель работает полностью офлайн (после разовой загрузки около 5 МБ), увеличивает растровые слои по отдельности и сохраняет редактируемость текста.\n\nДля облачного увеличения можно выбрать Topaz Labs или Stability AI. Topaz сам подбирает подходящую модель под снимок: деликатную High Fidelity для уже резких фотографий, Standard для мягких и Low Resolution для небольших изображений. Stability AI принимает картинки размером до 1536 px по длинной стороне и до 1 Мп.',
-          'Enlarges an image by 2× or 4× while reconstructing fine detail. The local model runs completely offline after a one-time 5 MB download, upscales raster layers individually, and keeps text editable.\n\nFor cloud upscaling, choose Topaz Labs or Stability AI. PhotoPane automatically selects the right Topaz model for your photo — High Fidelity for sharp shots, Standard for softer ones, and Low Resolution for small images. Stability AI accepts images up to 1536 px per side and 1 MP.',
+          'Увеличивает изображение в 2× или 4×, бережно восстанавливая мелкие детали. Доступны две локальные модели без интернета: быстрая Real-ESRGAN (5 МБ) и RealPLKSR (28 МБ, с отдельными весами для 2× и 4× — бережно сохраняет естественную текстуру на фотографиях). Обе увеличивают растровые слои по отдельности и сохраняют редактируемость текста.\n\nДля облачного увеличения можно выбрать Topaz Labs или Stability AI. Topaz сам подбирает подходящую модель под снимок: деликатную High Fidelity для уже резких фотографий, Standard для мягких и Low Resolution для небольших изображений. Stability AI принимает картинки размером до 1536 px по длинной стороне и до 1 Мп.',
+          'Enlarges an image by 2× or 4× while reconstructing fine detail. Two local offline models are available: fast Real-ESRGAN (5 MB) and RealPLKSR (28 MB, with separate 2× and 4× models that preserve natural photo texture). Both upscale raster layers individually and keep text editable.\n\nFor cloud upscaling, choose Topaz Labs or Stability AI. PhotoPane automatically selects the right Topaz model for your photo — High Fidelity for sharp shots, Standard for softer ones, and Low Resolution for small images. Stability AI accepts images up to 1536 px per side and 1 MP.',
         ],
       },
       {
         t: ['Удалить фон (ИИ)', 'Remove Background (AI)'],
         d: [
-          'Определяет главный объект на слое и прячет фон с помощью маски слоя. Исходные пиксели при этом не удаляются, поэтому края всегда можно аккуратно подправить кистью по маске. Нужен API-ключ Stability AI.',
-          'Detects the main subject on the active layer and hides the background using a layer mask. Because no pixels are erased, you can always refine the edges afterward with a brush on the mask. Requires a Stability AI API key.',
+          'Определяет главный объект на слое и прячет фон с помощью маски слоя. Исходные пиксели при этом не удаляются, поэтому края всегда можно аккуратно подправить кистью по маске.\n\nВ окне можно выбрать локальную BiRefNet Lite (118 МБ — точнее выделяет волосы и мелкие детали, оптимальна с WebGPU), локальную IS-Net (42 МБ — легче и быстрее, особенно на процессоре) или облачный Stability AI. Последний выбор запоминается.',
+          'Detects the main subject on the active layer and hides the background using a layer mask. Because no pixels are erased, you can always refine the edges afterward with a brush on the mask.\n\nChoose Local BiRefNet Lite (118 MB — more accurate on hair and fine edges, best with WebGPU), Local IS-Net (42 MB — lighter and faster, especially on CPU), or cloud Stability AI. Your last choice is remembered.',
         ],
       },
       {
         t: ['Выделить объект (ИИ)', 'Select Subject (AI)'],
         d: [
-          'Находит главный объект на снимке и сразу создаёт вокруг него выделение. Нужен API-ключ Stability AI.',
-          'Finds the main subject in the image and turns it into an active selection. Requires a Stability AI API key.',
+          'Находит главный объект на снимке и сразу создаёт вокруг него выделение. Использует те же локальные модели (BiRefNet Lite или IS-Net) либо облачный Stability AI.',
+          'Finds the main subject in the image and turns it into an active selection. Uses the same local models (BiRefNet Lite or IS-Net) or cloud Stability AI.',
         ],
       },
       {
@@ -656,8 +656,8 @@ export const GUIDE: GuideSection[] = [
       {
         t: ['Кредиты: остаток и расход', 'Credits: balance and spending'], k: 'Ctrl+K',
         d: [
-          'В «Настройках ИИ» под каждым ключом показывается текущий остаток на аккаунте — заодно это сразу проверяет, что ключ рабочий. Ниже ведётся локальный учёт того, сколько кредитов и запросов потратил сам PhotoPane за 7 дней, 30 дней или всё время; траты других программ с тем же ключом сюда не попадают.\n\nСтоимость видна прямо там, где вы запускаете операцию: в окне увеличения разрешения, а перед удалением фона, выделением объекта и дорисовкой PhotoPane показывает окно подтверждения с названием сервиса, ценой и остатком. После каждого облачного запроса появляется уведомление о том, сколько кредитов списано и сколько осталось.',
-          'In AI Settings, each API key displays your current account balance — which also confirms the key is valid. Below that, PhotoPane tracks how many credits and requests the app itself has used over the last 7 days, 30 days, or all time, counted locally without mixing in activity from other apps.\n\nYou always see the price before running an operation: right inside the Upscale dialog, and in a confirmation prompt before removing backgrounds, selecting subjects, or running generative fill — showing which service receives the image, the cost, and your balance. Once a cloud request finishes, a toast shows how many credits were spent and how many remain.',
+          'В «Настройках ИИ» под каждым ключом показывается текущий остаток на аккаунте — заодно это сразу проверяет, что ключ рабочий. Ниже ведётся локальный учёт того, сколько кредитов и запросов потратил сам PhotoPane за 7 дней, 30 дней или всё время; траты других программ с тем же ключом сюда не попадают.\n\nСтоимость видна прямо там, где вы запускаете операцию: в окне увеличения разрешения, удаления фона и выделения объекта, а перед дорисовкой при кадрировании PhotoPane показывает окно подтверждения с названием сервиса, ценой и остатком. После каждого облачного запроса появляется уведомление о том, сколько кредитов списано и сколько осталось.',
+          'In AI Settings, each API key displays your current account balance — which also confirms the key is valid. Below that, PhotoPane tracks how many credits and requests the app itself has used over the last 7 days, 30 days, or all time, counted locally without mixing in activity from other apps.\n\nYou always see the price before running an operation: right inside the Upscale, Remove Background, and Select Subject dialogs, and in a confirmation prompt before generative crop fill — showing which service receives the image, the cost, and your balance. Once a cloud request finishes, a toast shows how many credits were spent and how many remain.',
         ],
       },
     ],

@@ -1,9 +1,10 @@
 import { app } from '../app';
 import { el, createCanvas, ctx2d, cloneCanvas } from '../core/util';
 import { t, tn, fmtNum } from '../i18n';
-import { openDialog, toast, confirmDialog, busy } from './dialog';
+import { openDialog, toast, busy } from './dialog';
 export { busy };
-import { select, iconButton } from './controls';
+import { select, iconButton, segmented } from './controls';
+import { icon } from './icons';
 import { Layer, hasEffects } from '../core/layer';
 import type { Doc } from '../core/document';
 import { Selection } from '../core/selection';
@@ -15,8 +16,14 @@ import {
   aiSettings, hasKey, NeedKeyError, canvasBlob, blobCanvas, stabilityRemoveBg, stabilityUpscale,
   topazUpscale, topazModelFor, stabilityOutpaint, Service, STABILITY, sendableBlob,
   NAME, STABILITY_PRICE, accountBalance, topazEstimate, onSpent, within, Balance, keyOf,
+  UpscaleEngine, SubjectEngine, defaultUpscaleEngine, defaultSubjectEngine,
 } from '../ai/cloud';
 import { spentOver } from '../ai/usage';
+import {
+  ALL_MODEL_IDS, LOCAL_MODELS, MODEL_GROUPS, ModelId, fetchModelBytes, hasWebGpu, isModelCached, listCachedModels, modelSizeMb,
+} from '../ai/models';
+import { removeLocalModel, purgeLocalModels, isAbortError } from '../ai/ortclient';
+import type { MattingModel } from '../ai/matting';
 
 /* ---------------- credits ---------------- */
 /** «1 234,5 кредита» */
@@ -72,16 +79,22 @@ export function confirmCloud(title: string, s: Service, price: number): Promise<
 async function guarded<T>(fn: () => Promise<T>): Promise<T | null> {
   try { return await fn(); }
   catch (e: any) {
-    if (e instanceof NeedKeyError) { toast(t('ai.needKey', e.service === 'stability' ? 'Stability AI' : 'Topaz Labs'), 'error', 4000); aiSettingsDialog(); }
+    if (e instanceof NeedKeyError) { toast(t('ai.needKey', e.service === 'stability' ? 'Stability AI' : 'Topaz Labs'), 'error', 4000); aiSettingsDialog(undefined, 'cloud'); }
     else { console.error(e); toast(`${t('app.error')}: ${e?.message || e}`, 'error', 6000); }
     return null;
   }
 }
 
 /* ---------------- settings ---------------- */
-/** `onSaved`: a window waiting under this one, told when the keys may have changed (it shows prices). */
-export function aiSettingsDialog(onSaved?: () => void) {
+type SettingsTab = 'local' | 'cloud';
+
+/**
+ * AI Settings (`Ctrl+K`): two compact tabs — Local models (cache & pre-download) and Cloud services
+ * (API keys, balances, spending). `initialTab`: pass `'cloud'` when opened due to a missing API key.
+ */
+export function aiSettingsDialog(onSaved?: () => void, initialTab: SettingsTab = 'local') {
   const s = aiSettings();
+  let tab: SettingsTab = initialTab;
   const keyInput = (v: string | undefined, ph: string) => {
     const i = el('input', { class: 'text-input', type: 'password', value: v || '', placeholder: ph, autocomplete: 'off', spellcheck: 'false' }) as HTMLInputElement;
     i.addEventListener('keydown', e => e.stopPropagation());
@@ -90,12 +103,10 @@ export function aiSettingsDialog(onSaved?: () => void) {
     return { i, row: el('div', { class: 'ai-key' }, i, eye) };
   };
   const st = keyInput(s.stabilityKey, 'sk-…'), tz = keyInput(s.topazKey, '');
-  let engine = s.upscaleEngine || 'local';
 
-  // what is left on each key, asked when the window opens and when a key is changed (a check of the key too)
+  // live balance under each key
   const balanceLine = (svc: Service, input: HTMLInputElement) => {
     const text = el('span', {});
-    // (right after the figure: the arrow is read as part of it)
     const again = iconButton('refresh', t('ai.refresh'), () => load(), 'ai-refresh');
     again.type = 'button';
     const line = el('div', { class: 'ai-balance sm' }, text, again);
@@ -111,8 +122,6 @@ export function aiSettingsDialog(onSaved?: () => void) {
         b => { if (my === seq) text.textContent = t('ai.balance', balanceText(b)); },
         e => { if (my === seq) { text.className = 'warn-text'; text.textContent = withoutName(svc, e); } });
     };
-    // a key pasted or typed is asked about once it stays the same a moment (a balance asked for the key before
-    // is not shown beside the new one)
     let wait = 0;
     input.addEventListener('input', () => {
       ++seq; clearTimeout(wait); wait = window.setTimeout(load, 700);
@@ -123,7 +132,94 @@ export function aiSettingsDialog(onSaved?: () => void) {
     return line;
   };
 
-  // what PhotoPane has spent, counted here (the services' figures are the whole account's)
+  // --- Local models tab: grouped by task, with cached state, pre-download and delete ---
+  const downloads = new Map<ModelId, { ac: AbortController; pct: number }>();
+  const modelGroups = el('div', { class: 'ai-model-groups' });
+  const cacheFoot = el('div', { class: 'ai-cache-foot sm' });
+  let closed = false;
+
+  const renderModels = async () => {
+    const cached = new Map((await listCachedModels()).map(c => [c.id, c.bytes]));
+    if (closed) return;
+    modelGroups.innerHTML = '';
+    let totalBytes = 0;
+    for (const grp of MODEL_GROUPS) {
+      const list = el('div', { class: 'ai-models' });
+      for (const id of ALL_MODEL_IDS) {
+        const info = LOCAL_MODELS[id];
+        if (info.group !== grp.id) continue;
+        const hitBytes = cached.get(id);
+        if (hitBytes) totalBytes += hitBytes;
+        const mb = hitBytes ? Math.max(1, Math.round(hitBytes / 1_048_576)) : modelSizeMb(id);
+        const dl = downloads.get(id);
+
+        let right: HTMLElement;
+        if (dl) {
+          const pct = el('span', { class: 'muted sm ai-model-pct' }, `${Math.round(dl.pct * 100)}%`);
+          const stop = iconButton('x', t('dlg.cancel'), () => dl.ac.abort(), 'ai-cache-act');
+          stop.type = 'button';
+          right = el('div', { class: 'ai-model-right' }, pct, stop);
+        } else if (hitBytes) {
+          const ok = el('span', { class: 'ai-model-ok', title: t('ai.cached') }, icon('check', 13));
+          const del = iconButton('trash', t('ai.cacheDelete'), async () => {
+            await removeLocalModel(id);
+            void renderModels();
+          }, 'ai-cache-act');
+          del.type = 'button';
+          right = el('div', { class: 'ai-model-right' }, ok, el('span', { class: 'muted sm' }, `${mb} ${t('ai.mb')}`), del);
+        } else {
+          const get = iconButton('cloudDown', t('ai.cacheDownload'), () => {
+            const ac = new AbortController();
+            const entry = { ac, pct: 0 };
+            downloads.set(id, entry);
+            void renderModels();
+            void fetchModelBytes(id, p => {
+              entry.pct = p;
+              const node = modelGroups.querySelector(`[data-model="${id}"] .ai-model-pct`);
+              if (node) node.textContent = `${Math.round(p * 100)}%`;
+            }, ac.signal).catch(e => {
+              if (!isAbortError(e) && !closed) toast(`${t('app.error')}: ${e?.message || e}`, 'error', 5000);
+            }).finally(() => {
+              downloads.delete(id);
+              void renderModels();
+            });
+          }, 'ai-cache-act');
+          get.type = 'button';
+          right = el('div', { class: 'ai-model-right' }, el('span', { class: 'muted sm' }, `${mb} ${t('ai.mb')}`), get);
+        }
+
+        list.append(el('div', { class: 'ai-model-row' + (hitBytes ? ' cached' : ''), 'data-model': id },
+          el('span', { class: 'ai-model-title' }, info.title),
+          right));
+      }
+      modelGroups.append(el('div', { class: 'ai-model-group' },
+        el('div', { class: 'adj-section ai-group-head' }, t(grp.labelKey)),
+        list));
+    }
+
+    cacheFoot.innerHTML = '';
+    const accel = hasWebGpu() ? t('ai.accelGpuShort') : t('ai.accelCpuShort');
+    const summary = totalBytes
+      ? `${accel} · ${t('ai.cacheUsed', Math.max(1, Math.round(totalBytes / 1_048_576)))}`
+      : accel;
+    cacheFoot.append(el('span', { class: 'muted' }, summary));
+    if (totalBytes) {
+      const clearBtn = el('button', { class: 'btn sm', type: 'button' }, t('ai.cacheClear'));
+      clearBtn.addEventListener('click', async () => {
+        await purgeLocalModels();
+        void renderModels();
+      });
+      cacheFoot.append(clearBtn);
+    }
+  };
+  void renderModels();
+
+  const localPane = el('div', { class: 'ai-pane' },
+    el('div', { class: 'muted sm ai-pane-note' }, t('ai.localIntro')),
+    modelGroups,
+    cacheFoot);
+
+  // --- Cloud services tab: keys, balances, spending ---
   let period = s.usagePeriod ?? '30';
   const usage = el('div', { class: 'ai-usage sm' });
   const showUsage = () => {
@@ -137,44 +233,78 @@ export function aiSettingsDialog(onSaved?: () => void) {
   showUsage();
   usageView = showUsage;
 
-  const body = el('div', { class: 'form ai-settings' },
-    el('p', { class: 'dlg-text' }, t('ai.intro')),
-    el('div', { class: 'adj-section' }, t('ai.keys')),
-    el('label', { class: 'ai-label' }, 'Stability AI'), st.row,
-    balanceLine('stability', st.i),
-    el('div', { class: 'muted sm' }, t('ai.stabilityUse')),
-    el('label', { class: 'ai-label' }, 'Topaz Labs'), tz.row,
-    balanceLine('topaz', tz.i),
-    el('div', { class: 'muted sm' }, t('ai.topazUse')),
-    el('div', { class: 'adj-section' }, t('ai.usage')),
-    el('div', { class: 'form-row' }, el('label', {}, t('ai.period')),
+  const svcHead = (name: string, tipKey: string) =>
+    el('div', { class: 'ai-svc-head' },
+      el('span', { class: 'ai-svc-title', title: t(tipKey), 'data-tip-pos': 'right' },
+        el('span', { class: 'ai-svc-name' }, name),
+        el('span', { class: 'ai-svc-info' }, icon('info', 14))));
+
+  const cloudPane = el('div', { class: 'ai-pane' },
+    el('div', { class: 'muted sm ai-pane-note' }, t('ai.cloudIntro')),
+    el('div', { class: 'ai-svc' }, svcHead('Stability AI', 'ai.stabilityUse'), st.row, balanceLine('stability', st.i)),
+    el('div', { class: 'ai-svc' }, svcHead('Topaz Labs', 'ai.topazUse'), tz.row, balanceLine('topaz', tz.i)),
+    el('div', { class: 'ai-usage-head' },
+      el('div', { class: 'adj-section' }, t('ai.usage')),
       select([{ value: '7', label: t('ai.period.7') }, { value: '30', label: t('ai.period.30') }, { value: 'all', label: t('ai.period.all') }], period, v => { period = v as typeof period; showUsage(); })),
-    usage,
-    el('div', { class: 'adj-section' }, t('ai.upscaleDefault')),
-    select([{ value: 'local', label: t('ai.engine.local') }, { value: 'topaz', label: 'Topaz Labs' }, { value: 'stability', label: 'Stability AI' }], engine, v => { engine = v as any; }));
+    usage);
+
+  const syncTabs = () => {
+    localPane.style.display = tab === 'local' ? '' : 'none';
+    cloudPane.style.display = tab === 'cloud' ? '' : 'none';
+  };
+  const tabs = segmented<SettingsTab>([
+    { value: 'local', label: t('ai.localModels'), title: t('ai.localModels') },
+    { value: 'cloud', label: t('ai.cloudServices'), title: t('ai.cloudServices') },
+  ], tab, v => { tab = v; syncTabs(); });
+  tabs.classList.add('ai-tabs');
+  syncTabs();
+
+  const cleanup = () => {
+    closed = true;
+    usageView = null;
+    for (const dl of downloads.values()) dl.ac.abort();
+    downloads.clear();
+  };
+
+  const body = el('div', { class: 'form ai-settings' }, tabs, localPane, cloudPane);
   openDialog({
-    title: t('cmd.settings'), body, width: 440,
+    title: t('cmd.settings'), body, width: 430, autoFocus: initialTab === 'cloud',
     onOk: () => {
       s.stabilityKey = st.i.value.trim() || undefined;
       s.topazKey = tz.i.value.trim() || undefined;
-      s.upscaleEngine = engine;
       s.usagePeriod = period;
       app.saveSettings();
       app.update('all');
-      usageView = null;
+      cleanup();
       onSaved?.();
     },
-    onCancel: () => { usageView = null; },
+    onCancel: cleanup,
   });
 }
 
 /* ---------------- upscale ---------------- */
 const MAX_SIDE = 16384, MAX_PX = 120e6;
+const isLocalUpscale = (e: UpscaleEngine) => e === 'local' || e === 'localPhoto';
+const upscaleModelId = (e: UpscaleEngine, scale: 2 | 4): ModelId =>
+  e === 'localPhoto' ? (scale === 2 ? 'realplksr2' : 'realplksr4') : 'esrgan';
 
-async function upscaleCanvas(src: HTMLCanvasElement, scale: 2 | 4, engine: 'local' | 'topaz' | 'stability', ui: ReturnType<typeof busy>, cancelled: () => boolean): Promise<HTMLCanvasElement | null> {
-  if (engine === 'local') {
+async function upscaleCanvas(
+  src: HTMLCanvasElement,
+  scale: 2 | 4,
+  engine: UpscaleEngine,
+  ui: ReturnType<typeof busy>,
+  cancelled: () => boolean,
+  signal?: AbortSignal,
+): Promise<HTMLCanvasElement | null> {
+  if (isLocalUpscale(engine)) {
     const { esrganUpscale } = await import('../ai/esrgan');
-    return esrganUpscale(src, scale, (stage, p) => ui.set(stage === 'download' ? t('ai.downloading') : t('ai.upscaling'), p), cancelled);
+    const model = engine === 'localPhoto' ? 'realplksr' : 'esrgan';
+    const mb = modelSizeMb(upscaleModelId(engine, scale));
+    return esrganUpscale(
+      src, scale,
+      (stage, p) => ui.set(stage === 'download' ? t('ai.downloadingMb', mb) : t('ai.upscaling'), p),
+      cancelled, model, signal,
+    );
   }
   ui.set(t('ai.sending', NAME[engine]));
   // Stability takes at most 10 MiB a request (WebP or JPEG beyond that); Topaz takes no WebP, and no such limit
@@ -211,16 +341,16 @@ function cloudFlattens(d: Doc): boolean {
 }
 
 /** The result too large for a canvas: the document's for the cloud, every layer's for the local model. */
-function sizeProblem(d: Doc, engine: 'local' | 'topaz' | 'stability', scale: number): string | null {
+function sizeProblem(d: Doc, engine: UpscaleEngine, scale: number): string | null {
   const big = (w: number, h: number) => w * scale > MAX_SIDE || h * scale > MAX_SIDE || w * h * scale * scale > MAX_PX;
   if (big(d.width, d.height)) return t('ai.tooBig');
   // the local model enlarges every surface the resize makes, layers, text as drawn and masks, kept beyond the
   // canvas by a crop too (the cloud flattens to the document first)
-  if (engine === 'local' && d.layers.some(l => (!l.isGroup && big(l.canvas.width, l.canvas.height)) || (l.mask && big(l.mask.w, l.mask.h)))) return t('ai.tooBig');
+  if (isLocalUpscale(engine) && d.layers.some(l => (!l.isGroup && big(l.canvas.width, l.canvas.height)) || (l.mask && big(l.mask.w, l.mask.h)))) return t('ai.tooBig');
   return null;
 }
 
-function upscaleProblem(engine: 'local' | 'topaz' | 'stability', w: number, h: number): string | null {
+function upscaleProblem(engine: UpscaleEngine, w: number, h: number): string | null {
   if (engine !== 'stability') return null;
   const u = STABILITY.upscale, size = `${w} × ${h}`;
   if (Math.min(w, h) < u.minSide) return t('ai.stabilityTooSmall', size);
@@ -231,7 +361,7 @@ function upscaleProblem(engine: 'local' | 'topaz' | 'stability', w: number, h: n
 export function upscaleDialog() {
   const d = app.doc;
   if (!d) return;
-  let engine = aiSettings().upscaleEngine || 'local';
+  let engine: UpscaleEngine = defaultUpscaleEngine();
   let scale: 2 | 4 = 2;
   const note = el('div', { class: 'muted sm' });
   const size = el('div', { class: 'muted' });
@@ -258,7 +388,7 @@ export function upscaleDialog() {
     const my = ++costSeq;
     short.style.display = 'none';
     const s = engine;
-    if (s === 'local' || why || (s === 'topaz' && !hasKey('topaz'))) { cost.style.display = 'none'; return; }
+    if (isLocalUpscale(s) || why || (s === 'topaz' && !hasKey('topaz'))) { cost.style.display = 'none'; return; }
     cost.style.display = '';
     let price: number | null = STABILITY_PRICE.upscale;
     if (s === 'topaz') {
@@ -283,9 +413,21 @@ export function upscaleDialog() {
   let blocked = false, pricing = false;
   const updateOk = () => { if (okBtn) okBtn.disabled = blocked || pricing; };
   let topazPick: ReturnType<typeof topazModelFor> | undefined;
+  let noteSeq = 0;
   const refresh = () => {
     size.textContent = `${d.width} × ${d.height} → ${d.width * scale} × ${d.height * scale} ${t('dlg.px')}`;
-    note.textContent = engine === 'local' ? t('ai.localNote') : (cloudFlattens(d) ? t('ai.cloudFlatten') + ' ' : '') + t(engine === 'topaz' ? 'ai.topazNote' : 'ai.stabilityNote');
+    const myNote = ++noteSeq;
+    if (isLocalUpscale(engine)) {
+      const mid = upscaleModelId(engine, scale);
+      const desc = t('ai.upscaleDesc.' + engine);
+      const cpuHint = engine === 'localPhoto' && !hasWebGpu() ? ' ' + t('ai.realplksrCpuNote') : '';
+      note.textContent = `${desc} ${t('ai.localNote', modelSizeMb(mid))}${cpuHint}`;
+      void isModelCached(mid).then(hit => {
+        if (myNote === noteSeq && hit) note.textContent = `${desc} ${t('ai.localNoteCached')}${cpuHint}`;
+      });
+    } else {
+      note.textContent = (cloudFlattens(d) ? t('ai.cloudFlatten') + ' ' : '') + t(engine === 'topaz' ? 'ai.topazNote' : 'ai.stabilityNote');
+    }
     // Topaz: the model it picks for this picture, and why
     // (from the same pixels as are sent: as displayed, for a document in another colour profile)
     model.textContent = engine === 'topaz' ? t('ai.topazModel.' + (topazPick ??= topazModelFor(d.colorProfile ? d.displayComposite() : d.composite())).why) : '';
@@ -298,7 +440,12 @@ export function upscaleDialog() {
   };
   const body = el('div', { class: 'form' },
     el('div', { class: 'form-row' }, el('label', {}, t('ai.engine')),
-      select([{ value: 'local', label: t('ai.engine.local') }, { value: 'topaz', label: 'Topaz Labs' }, { value: 'stability', label: 'Stability AI' }], engine, v => { engine = v as any; refresh(); })),
+      select<UpscaleEngine>([
+        { value: 'local', label: t('ai.engine.local') },
+        { value: 'localPhoto', label: t('ai.engine.localPhoto') },
+        { value: 'topaz', label: 'Topaz Labs' },
+        { value: 'stability', label: 'Stability AI' },
+      ], engine, v => { engine = v; refresh(); })),
     el('div', { class: 'form-row' }, el('label', {}, t('ai.scale')),
       select([{ value: '2', label: '2×' }, { value: '4', label: '4×' }], '2', v => { scale = +v as 2 | 4; refresh(); })),
     size, model, problem, cost, short, note);
@@ -307,9 +454,9 @@ export function upscaleDialog() {
     title: t('cmd.upscale'), body, width: 400,
     onOk: () => {
       // no key yet: the settings, and this window shows the price once one is given (before OK can send)
-      if (engine !== 'local' && !hasKey(engine as Service)) {
+      if (!isLocalUpscale(engine) && !hasKey(engine as Service)) {
         toast(t('ai.needKey', NAME[engine as Service]), 'error', 4000);
-        aiSettingsDialog(refresh);
+        aiSettingsDialog(refresh, 'cloud');
         return false;
       }
       // (Enter reaches here even while OK is off)
@@ -324,6 +471,8 @@ export function upscaleDialog() {
       if (why) { toast(why, 'error', 6000); return false; }
       // the document of this window (another may have been opened from outside meanwhile)
       if (!app.docs.includes(d)) return;
+      aiSettings().upscaleEngine = engine;
+      app.saveSettings();
       void runUpscale(d, engine, scale);
     },
   });
@@ -331,16 +480,17 @@ export function upscaleDialog() {
   refresh();
 }
 
-async function runUpscale(d: Doc, engine: 'local' | 'topaz' | 'stability', scale: 2 | 4) {
+async function runUpscale(d: Doc, engine: UpscaleEngine, scale: 2 | 4) {
   if (app.doc === d) app.tool.cancel();
   let stop = false;
-  const ui = busy(t('ai.preparing'), () => { stop = true; });
+  const ac = new AbortController();
+  const ui = busy(t('ai.preparing'), () => { stop = true; ac.abort(); });
   try {
     const why = upscaleProblem(engine, d.width, d.height) ?? sizeProblem(d, engine, scale);
     if (why) { toast(why, 'error', 6000); return; }
     // cloud engines: one call with the picture as seen (the size the window checked and named the Topaz model
     // for, nothing a mask hides); the document is flattened only once the result has come
-    if (engine !== 'local') {
+    if (!isLocalUpscale(engine)) {
       // the services take sRGB: a document in another profile is sent as it looks, and the result is put back
       // into its profile
       const src = cloneCanvas(d.colorProfile ? d.displayComposite() : d.composite());
@@ -369,19 +519,22 @@ async function runUpscale(d: Doc, engine: 'local' | 'topaz' | 'stability', scale
       // (no «Done»: the charge is said as it is made, with what is left)
       return;
     }
+    const step0 = d.history.entries[d.history.index];
+    const modelName = t(LOCAL_MODELS[upscaleModelId(engine, scale)].nameKey);
     const rasters = d.layers.filter(l => !l.isGroup && l.kind !== 'text' && l.canvas.width > 0);
     const results: { l: Layer; c: HTMLCanvasElement; x: number; y: number }[] = [];
     for (let i = 0; i < rasters.length; i++) {
       const l = rasters[i];
-      ui.set(t('ai.layerOf', i + 1, rasters.length));
-      const c = await guarded(() => upscaleCanvas(l.canvas, scale, engine, ui, () => stop));
-      if (!c) { ui.close(); if (stop) toast(t('ai.cancelled')); return; }
+      ui.note(rasters.length > 1 ? `${modelName} · ${t('ai.layerOf', i + 1, rasters.length)}` : modelName);
+      const c = await guarded(() => upscaleCanvas(l.canvas, scale, engine, ui, () => stop, ac.signal));
+      if (!c || stop) { ui.close(); if (stop) toast(t('ai.cancelled')); return; }
       results.push({ l, c, x: l.x, y: l.y });
     }
     // (Cancel pressed after the last tile: a click waiting in the queue is taken first)
     await new Promise(r => setTimeout(r, 0));
     if (stop) { toast(t('ai.cancelled')); return; }
     if (!app.docs.includes(d)) return;
+    if (d.history.entries[d.history.index] !== step0) { toast(t('ai.changedMeanwhile'), 'error', 6000); return; }
     // text, masks and the selection are scaled exactly; raster layers get the AI result
     resizeDocument(d, d.width * scale, d.height * scale, 'bicubic');
     for (const r of results) { r.l.content.replace(r.c, Math.round(r.x * scale), Math.round(r.y * scale)); r.l.touch(); }
@@ -407,8 +560,25 @@ function limitSize(c: HTMLCanvasElement, maxPx = STABILITY.removeBg.maxPx, minSi
   return { c: o, k };
 }
 
-/** Alpha of the subject (document-sized canvas whose alpha is the mask). */
-async function subjectAlpha(src: HTMLCanvasElement, ui: ReturnType<typeof busy>): Promise<HTMLCanvasElement | null> {
+/** Alpha of the subject (document-sized canvas whose alpha is the mask): local ONNX or Stability AI. */
+async function subjectAlpha(
+  src: HTMLCanvasElement,
+  engine: SubjectEngine,
+  busyLabel: string,
+  ui: ReturnType<typeof busy>,
+  signal?: AbortSignal,
+): Promise<HTMLCanvasElement | null> {
+  if (engine !== 'stability') {
+    const model: MattingModel = engine === 'local' ? 'birefnet' : 'isnet';
+    const mb = modelSizeMb(model);
+    ui.note(t(LOCAL_MODELS[model].nameKey));
+    const { localSubjectAlpha } = await import('../ai/matting');
+    return guarded(() => localSubjectAlpha(
+      src, model,
+      (stage, p) => ui.set(stage === 'download' ? t('ai.downloadingMb', mb) : busyLabel, p),
+      signal,
+    ));
+  }
   const { c } = limitSize(src);
   ui.set(t('ai.sending', NAME.stability));
   const res = await guarded(async () => blobCanvas(await stabilityRemoveBg(await sendableBlob(c))));
@@ -418,22 +588,96 @@ async function subjectAlpha(src: HTMLCanvasElement, ui: ReturnType<typeof busy>)
   return out;
 }
 
+/**
+ * Window for Remove Background and Select Subject: lets you pick a local model (BiRefNet / IS-Net) or
+ * Stability AI, showing the one-time download size (or cached status) or the cloud cost and balance
+ * before anything starts. Remembers the last choice.
+ */
+function subjectDialog(title: string, hasMask: boolean, onRun: (engine: SubjectEngine) => void) {
+  let engine: SubjectEngine = defaultSubjectEngine();
+  const note = el('div', { class: 'muted sm' });
+  const cost = el('div', { class: 'muted sm' });
+  const short = el('div', { class: 'warn-text sm' });
+  const maskWarn = hasMask ? el('div', { class: 'warn-text sm' }, t('ai.replaceMaskShort')) : null;
+  const balances = new Map<string, Promise<Balance | null>>();
+  const balanceOf = () => {
+    const id = 'stability|' + keyOf('stability');
+    let p = balances.get(id);
+    if (!p) { p = within(accountBalance('stability')).catch(() => null); balances.set(id, p); }
+    return p;
+  };
+  let seq = 0;
+  const refresh = () => {
+    const my = ++seq;
+    short.style.display = 'none';
+    if (engine === 'stability') {
+      note.textContent = t('ai.stabilitySendNote');
+      cost.style.display = '';
+      const price = STABILITY_PRICE.removeBg;
+      const priceText = costText(price);
+      cost.textContent = priceText;
+      if (!hasKey('stability')) return;
+      void balanceOf().then(b => {
+        if (my !== seq || !b) return;
+        cost.textContent = `${priceText} · ${t('ai.left', tn('ai.credits', b.credits, 1))}`;
+        if (b.credits < price) { short.textContent = t('ai.notEnough'); short.style.display = ''; }
+      });
+      return;
+    }
+    cost.style.display = 'none';
+    const mid: ModelId = engine === 'local' ? 'birefnet' : 'isnet';
+    const desc = t('ai.subjectDesc.' + engine);
+    const cpuHint = engine === 'local' && !hasWebGpu() ? ' ' + t('ai.birefnetCpuNote') : '';
+    note.textContent = `${desc} ${t('ai.subjectLocalNote', modelSizeMb(mid))}${cpuHint}`;
+    void isModelCached(mid).then(hit => {
+      if (my === seq && hit) note.textContent = `${desc} ${t('ai.subjectLocalCached')}${cpuHint}`;
+    });
+  };
+  const body = el('div', { class: 'form' },
+    el('div', { class: 'form-row' }, el('label', {}, t('ai.engine')),
+      select<SubjectEngine>([
+        { value: 'local', label: t('ai.subject.local') },
+        { value: 'localFast', label: t('ai.subject.localFast') },
+        { value: 'stability', label: 'Stability AI' },
+      ], engine, v => { engine = v; refresh(); })),
+    cost, short, note, maskWarn);
+  refresh();
+  openDialog({
+    title, body, width: 400,
+    onOk: () => {
+      if (engine === 'stability' && !hasKey('stability')) {
+        toast(t('ai.needKey', NAME.stability), 'error', 4000);
+        aiSettingsDialog(refresh, 'cloud');
+        return false;
+      }
+      aiSettings().subjectEngine = engine;
+      app.saveSettings();
+      onRun(engine);
+    },
+  });
+}
+
 /** Remove Background: the active layer gets a mask that hides the background (non-destructive). */
-export async function removeBackground() {
+export function removeBackground() {
   const d = app.doc, l = d?.active;
   if (!d || !l) return;
   if (l.isGroup || l.kind === 'text') { toast(t('ai.needRaster'), 'error'); return; }
-  if (!hasKey('stability')) { guarded(() => Promise.reject(new NeedKeyError('stability'))); return; }
-  if (l.mask && !(await confirmDialog(t('ai.replaceMask')))) return;
-  if (!(await confirmCloud(t('cmd.removeBg'), 'stability', STABILITY_PRICE.removeBg))) return;
-  if (app.doc !== d || d.active !== l) return;
-  const ui = busy(t('ai.removingBg'));
-  ui.note(costText(STABILITY_PRICE.removeBg));
+  subjectDialog(t('cmd.removeBg'), !!l.mask, engine => { void runRemoveBackground(d, l, engine); });
+}
+
+async function runRemoveBackground(d: Doc, l: Layer, engine: SubjectEngine) {
+  if (!app.docs.includes(d) || !d.find(l.id)) return;
+  const step0 = d.history.entries[d.history.index];
+  const ac = new AbortController();
+  const ui = busy(t('ai.removingBg'), engine === 'stability' ? undefined : () => ac.abort());
+  if (engine === 'stability') ui.note(costText(STABILITY_PRICE.removeBg));
   try {
     const src = createCanvas(d.width, d.height);
     ctx2d(src).drawImage(l.canvas, l.x, l.y);
-    const alpha = await subjectAlpha(src, ui);
-    if (!alpha) return;
+    const alpha = await subjectAlpha(src, engine, t('ai.removingBg'), ui, ac.signal);
+    if (ac.signal.aborted) { toast(t('ai.cancelled')); return; }
+    if (!alpha || !app.docs.includes(d) || !d.find(l.id)) return;
+    if (d.history.entries[d.history.index] !== step0) { toast(t('ai.changedMeanwhile'), 'error', 6000); return; }
     l.mask = null;
     const m = l.addMask(d.width, d.height, 0);
     m.ctx.clearRect(0, 0, m.w, m.h);
@@ -441,23 +685,33 @@ export async function removeBackground() {
     m.markDirty();
     l.touch();
     app.commit('cmd.removeBg', d);
+    if (engine !== 'stability') toast(t('ai.done'));
   } finally { ui.close(); }
 }
 
 /** Select Subject: selection of the main subject of the visible image. */
-export async function selectSubject() {
+export function selectSubject() {
   const d = app.doc;
   if (!d) return;
-  if (!hasKey('stability')) { guarded(() => Promise.reject(new NeedKeyError('stability'))); return; }
-  if (!(await confirmCloud(t('cmd.selectSubject'), 'stability', STABILITY_PRICE.removeBg))) return;
-  if (app.doc !== d) return;
-  const ui = busy(t('ai.selecting'));
-  // (the same request as background removal)
-  ui.note(costText(STABILITY_PRICE.removeBg));
+  subjectDialog(t('cmd.selectSubject'), false, engine => { void runSelectSubject(d, engine); });
+}
+
+async function runSelectSubject(d: Doc, engine: SubjectEngine) {
+  if (!app.docs.includes(d)) return;
+  const step0 = d.history.entries[d.history.index];
+  const ac = new AbortController();
+  const ui = busy(t('ai.selecting'), engine === 'stability' ? undefined : () => ac.abort());
+  if (engine === 'stability') ui.note(costText(STABILITY_PRICE.removeBg));
   try {
-    const alpha = await subjectAlpha(d.composite(), ui);
-    if (!alpha) return;
-    applySelection(Selection.fromMask(alpha), 'new');
+    const src = d.colorProfile ? d.displayComposite() : d.composite();
+    const alpha = await subjectAlpha(src, engine, t('ai.selecting'), ui, ac.signal);
+    if (ac.signal.aborted) { toast(t('ai.cancelled')); return; }
+    if (!alpha || !app.docs.includes(d)) return;
+    if (d.history.entries[d.history.index] !== step0) { toast(t('ai.changedMeanwhile'), 'error', 6000); return; }
+    const sel = Selection.fromMask(alpha);
+    if (!sel) { toast(t('ai.subjectNotFound')); return; }
+    applySelection(sel, 'new');
+    if (engine !== 'stability') toast(t('ai.done'));
   } finally { ui.close(); }
 }
 
