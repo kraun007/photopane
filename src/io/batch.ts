@@ -86,9 +86,10 @@ async function pickTauri(kind: 'folder' | 'files', processed: string): Promise<B
   return {
     kind, folder, items, outLabel: outDir,
     openOutput: async () => {
-      await fs.mkdir(outDir, { recursive: true });
+      const output = await open({ directory: true, title: 'Select output folder' });
+      if (!output || Array.isArray(output)) throw new Error('Output folder not selected');
       return async (data, name) => {
-        const target = await path.join(outDir, name);
+        const target = await path.join(output, name);
         await fs.writeFile(target, data, { createNew: true });
       };
     },
