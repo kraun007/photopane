@@ -24,17 +24,6 @@
     "fs:allow-mkdir",
     "fs:allow-read-dir",
     {
-      "identifier": "fs:scope",
-      "allow": [
-        {
-          "path": "$HOME/**"
-        },
-        {
-          "path": "**"
-        }
-      ]
-    },
-    {
       "identifier": "http:default",
       "allow": [
         {
