@@ -124,7 +124,7 @@ function brushPopover(x: number, y: number) {
     rows.push(row(t(label), s.key, s.min, s.max, s.unit));
   }
   // dodge / burn range as a segmented choice
-  if (typeof o.range === 'string') {
+  if ((tool.id === 'dodge' || tool.id === 'burn') && typeof o.range === 'string') {
     const seg = el('div', { class: 'seg ctx-seg' });
     for (const v of ['shadows', 'midtones', 'highlights']) {
       const b = el('button', { class: 'seg-btn' + (o.range === v ? ' on' : '') }, t('opt.' + v));

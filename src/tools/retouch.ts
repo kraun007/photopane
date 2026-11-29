@@ -560,7 +560,7 @@ interface CROpts extends PixOpts { tolerance: number; sampling: 'once' | 'contin
  * dabs only extend the stroke's coverage. Each dab used to recolour pixels already recoloured by the dabs
  * before it (and to sample its own result), so the stroke came out patchy, one circle on top of another.
  */
-export class ReplaceTool extends DodgeTool {
+export class ReplaceTool extends CoverageBrush<CROpts> {
   readonly id = 'replace';
   readonly iconName = 'colorReplace';
   readonly key = 'B';
@@ -569,7 +569,7 @@ export class ReplaceTool extends DodgeTool {
   /** Where the sample was taken (surface pixel): the video card reads the colour there. */
   private samplePos: [number, number] | null = null;
   private toneArgs = { tol: 0, fh: 0, fs: 0 };
-  constructor() { super({ size: 40, hardness: 60, strength: 100, tolerance: 30, sampling: 'continuous', range: 'midtones' }); }
+  constructor() { super({ size: 40, hardness: 60, strength: 100, tolerance: 30, sampling: 'continuous' }); }
   protected start(e?: PEvent) { super.start(); this.sample = null; this.samplePos = null; if (e) this.takeSample(e.x, e.y); }
   /** The colour to replace, from the picture before the stroke; off the layer the last sample stays. */
   private takeSample(x: number, y: number) {
@@ -582,7 +582,7 @@ export class ReplaceTool extends DodgeTool {
     this.sample = [p[0], p[1], p[2]];
   }
   protected dab(x: number, y: number) {
-    if ((this.o as any).sampling === 'continuous') this.takeSample(x, y);
+    if (this.o.sampling === 'continuous') this.takeSample(x, y);
     super.dab(x, y);
   }
   protected gpuKind(): RetouchKind | null { return 'replace'; }
@@ -590,7 +590,7 @@ export class ReplaceTool extends DodgeTool {
     const [fgH, fgS] = rgbToHsl(app.fg.r / 255, app.fg.g / 255, app.fg.b / 255);
     return { kind: 'replace', fgH, fgS };
   }
-  protected gpuReplace() { return { sample: this.samplePos, tol: (this.o as any).tolerance * 2.55 }; }
+  protected gpuReplace() { return { sample: this.samplePos, tol: this.o.tolerance * 2.55 }; }
   /**
    * The tolerance is decided per dab, with the sample under that dab, and kept in the stroke's coverage:
    * deciding it per pointer move with the latest sample undid pixels recoloured under an earlier sample.
@@ -604,7 +604,7 @@ export class ReplaceTool extends DodgeTool {
     if (!smp || !o || wt <= 0) return 0;
     const i = ((py - o.y0) * o.w + (px - o.x0)) * 4, a = o.data;
     if (!a[i + 3]) return 0;
-    const tol = (this.o as any).tolerance * 2.55;
+    const tol = this.o.tolerance * 2.55;
     const diff = Math.max(Math.abs(a[i] - smp[0]), Math.abs(a[i + 1] - smp[1]), Math.abs(a[i + 2] - smp[2]));
     if (diff > tol) return 0;
     return wt * (tol > 0 ? Math.min(1, (tol - diff) / (tol * 0.35 + 1)) : 1);
@@ -622,11 +622,10 @@ export class ReplaceTool extends DodgeTool {
     d[p] = orig[p] + (r * 255 - orig[p]) * k; d[p + 1] = orig[p + 1] + (g * 255 - orig[p + 1]) * k; d[p + 2] = orig[p + 2] + (b * 255 - orig[p + 2]) * k;
   }
   options() {
-    const o = this.o as any;
     return [
       ...this.baseOptions(), sep(),
-      numberField({ label: t('opt.tolerance'), value: o.tolerance, min: 1, max: 100, unit: '%', onChange: v => this.set('tolerance' as any, v as any) }),
-      select([{ value: 'continuous', label: t('opt.sampleCont') }, { value: 'once', label: t('opt.sampleOnce') }], o.sampling, v => this.set('sampling' as any, v as any)),
+      numberField({ label: t('opt.tolerance'), value: this.o.tolerance, min: 1, max: 100, unit: '%', onChange: v => this.set('tolerance', v) }),
+      select<'continuous' | 'once'>([{ value: 'continuous', label: t('opt.sampleCont') }, { value: 'once', label: t('opt.sampleOnce') }], this.o.sampling, v => this.set('sampling', v)),
     ];
   }
 }
