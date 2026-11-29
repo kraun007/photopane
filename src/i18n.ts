@@ -317,7 +317,7 @@ const D: Record<string, [string, string]> = {
   'fx.clear': ['Очистить', 'Clear'],
   'dlg.keepExif': ['Сохранить метаданные (дата, камера, GPS)', 'Keep metadata (date, camera, GPS)'],
   'dlg.noExif': ['в исходном файле нет метаданных', 'no metadata in the source file'],
-  'dlg.fmt.psd': ['Photoshop (PSD) — со слоями', 'Photoshop (PSD) — with layers'],
+  'dlg.fmt.psd': ['PSD — со слоями', 'PSD — with layers'],
 
   'text.mixed': ['В этом текстовом слое из PSD несколько стилей — при редактировании применится первый', 'This PSD text layer uses multiple styles — editing will apply the first one'],
 
@@ -874,7 +874,13 @@ const D: Record<string, [string, string]> = {
   'sc.colors': ['X меняет основной и фоновый цвета местами, D сбрасывает к чёрному и белому', 'Press X to swap foreground and background colors, or D to reset to black and white'],
   'about.kind': ['Растровый редактор изображений', 'Raster image editor'],
   'about.version': ['Версия {0}', 'Version {0}'],
+  'about.copyright': ['© 2026 Роман Соколов', 'Copyright © 2026 Roman Sokolov'],
+  'about.licenseText': ['Свободная программа по лицензии GNU AGPL v3.0 или новее. Предоставляется без каких-либо гарантий.', 'Free software licensed under the GNU AGPL v3.0 or later. Provided with no warranty.'],
   'about.source': ['Исходный код — ', 'Source code — '],
+  'about.licenseLink': ['Лицензия', 'License'],
+  'about.thirdParty': ['Сторонние библиотеки', 'Third-party licenses'],
+  'about.licenseTitle': ['Лицензия GNU AGPL v3.0', 'GNU AGPL v3.0 License'],
+  'about.thirdPartyTitle': ['Лицензии сторонних библиотек', 'Third-Party Licenses'],
 };
 
 let lang: Lang = (localStorage.getItem('pp.lang') as Lang) || (navigator.language.startsWith('ru') ? 'ru' : 'en');

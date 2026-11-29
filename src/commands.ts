@@ -414,12 +414,24 @@ export function registerCommands(app: App) {
     const link = el('a', { href: SOURCE, target: '_blank', rel: 'noopener' }, 'GitHub') as HTMLAnchorElement;
     // (the desktop app's window opens no links: the system's browser does)
     if (inTauri()) link.addEventListener('click', e => { e.preventDefault(); void openSourcePage().catch(err => toast(String(err), 'error')); });
+    const showText = (titleKey: string, load: () => Promise<{ default: string }>) => {
+      void load().then(m => {
+        const pre = el('pre', { class: 'legal-text' }, m.default);
+        openDialog({ title: t(titleKey), body: pre, okLabel: t('dlg.close'), cancelLabel: null, width: 640 });
+      }).catch(err => toast(String(err), 'error'));
+    };
+    const licBtn = el('button', { type: 'button', class: 'about-link' }, t('about.licenseLink'));
+    licBtn.addEventListener('click', () => showText('about.licenseTitle', () => import('../LICENSE?raw')));
+    const thirdBtn = el('button', { type: 'button', class: 'about-link' }, t('about.thirdParty'));
+    thirdBtn.addEventListener('click', () => showText('about.thirdPartyTitle', () => import('../THIRD_PARTY_NOTICES.txt?raw')));
     const body = el('div', { class: 'about' },
       el('div', { class: 'about-name' }, 'PhotoPane'),
       el('div', {}, t('about.kind')),
       el('div', {}, t('about.version', __APP_VERSION__)),
-      el('div', {}, t('about.source'), link));
-    openDialog({ title: t('cmd.about'), body, cancelLabel: null, width: 360 });
+      el('div', {}, t('about.copyright')),
+      el('div', { class: 'about-legal sm' }, t('about.licenseText')),
+      el('div', { class: 'about-links' }, t('about.source'), link, el('span', { class: 'about-sep' }, '·'), licBtn, el('span', { class: 'about-sep' }, '·'), thirdBtn));
+    openDialog({ title: t('cmd.about'), body, okLabel: t('dlg.close'), cancelLabel: null, width: 420 });
   });
 
   void placeImage;

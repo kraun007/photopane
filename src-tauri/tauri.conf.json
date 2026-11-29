@@ -42,6 +42,12 @@
     "category": "GraphicsAndDesign",
     "shortDescription": "Lightweight image editor",
     "longDescription": "PhotoPane is a simple, modern image editor with layers, masks, editable text, adjustments, filters and PSD support.",
+    "license": "AGPL-3.0-or-later",
+    "copyright": "Copyright (c) 2026 Roman Sokolov",
+    "resources": {
+      "../LICENSE": "LICENSE",
+      "../THIRD_PARTY_NOTICES.txt": "THIRD_PARTY_NOTICES.txt"
+    },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -64,8 +70,8 @@
         "ext": [
           "psd"
         ],
-        "name": "Photoshop document",
-        "description": "Photoshop document",
+        "name": "PSD Document",
+        "description": "PSD Document",
         "role": "Editor",
         "mimeType": "image/vnd.adobe.photoshop"
       }

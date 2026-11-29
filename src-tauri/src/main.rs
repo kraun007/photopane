@@ -25,7 +25,7 @@ fn associate_psd() -> Result<(), String> {
         let exe = std::env::current_exe().map_err(err)?.to_string_lossy().to_string();
         let hkcu = RegKey::predef(HKEY_CURRENT_USER);
         let (prog, _) = hkcu.create_subkey("Software\\Classes\\PhotoPane.psd").map_err(err)?;
-        prog.set_value("", &"Photoshop document").map_err(err)?;
+        prog.set_value("", &"PSD Document").map_err(err)?;
         let (icon, _) = hkcu.create_subkey("Software\\Classes\\PhotoPane.psd\\DefaultIcon").map_err(err)?;
         icon.set_value("", &format!("\"{}\",0", exe)).map_err(err)?;
         let (cmd, _) = hkcu.create_subkey("Software\\Classes\\PhotoPane.psd\\shell\\open\\command").map_err(err)?;

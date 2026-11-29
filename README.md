@@ -94,4 +94,6 @@ npm run desktop:build  # build native installers
 PhotoPane is free software: you can use, study, change and share it under the terms of the
 [GNU Affero General Public License v3.0](LICENSE) or any later version. Anything built on PhotoPane and
 distributed — as a desktop app or offered to users over a network — must be released under the same license,
-with its source code.
+with its source code. Third-party open-source component licenses are listed in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
+
+PhotoPane is an independent project and is not affiliated with or endorsed by Adobe Inc., Stability AI, or Topaz Labs. Photoshop and Adobe RGB are registered trademarks of Adobe Inc.

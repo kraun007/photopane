@@ -11,7 +11,7 @@ export type ProfileId = 'srgb' | 'p3' | 'adobe';
 const SPACES: Record<ProfileId, { name: string; r: number[]; g: number[]; b: number[]; trc: 'srgb' | number }> = {
   srgb: { name: 'sRGB IEC61966-2.1', r: [0.4361, 0.2225, 0.0139], g: [0.3851, 0.7169, 0.0971], b: [0.1431, 0.0606, 0.7141], trc: 'srgb' },
   p3: { name: 'Display P3', r: [0.5151, 0.2412, -0.0011], g: [0.2920, 0.6922, 0.0419], b: [0.1571, 0.0666, 0.7841], trc: 'srgb' },
-  adobe: { name: 'Adobe RGB (1998)', r: [0.6097, 0.3111, 0.0195], g: [0.2053, 0.6257, 0.0609], b: [0.1492, 0.0632, 0.7446], trc: 563 / 256 },
+  adobe: { name: 'Compatible with Adobe RGB (1998)', r: [0.6097, 0.3111, 0.0195], g: [0.2053, 0.6257, 0.0609], b: [0.1492, 0.0632, 0.7446], trc: 563 / 256 },
 };
 export const PROFILE_NAMES: Record<ProfileId, string> = { srgb: 'sRGB', p3: 'Display P3', adobe: 'Adobe RGB' };
 

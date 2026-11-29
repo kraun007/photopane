@@ -565,5 +565,9 @@ body.busy-cursor, body.busy-cursor * { cursor: progress !important; }
 .busy-note { margin-top: -6px; }
 .about { display: flex; flex-direction: column; gap: 4px; color: var(--text2); line-height: 1.5; margin: 4px 0 8px; }
 .about-name { color: var(--text); font-size: 15px; font-weight: 600; }
-.about a { color: var(--accent); text-decoration: none; }
-.about a:hover { text-decoration: underline; }
+.about-legal { margin-top: 6px; color: var(--text2); }
+.about-links { margin-top: 6px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.about-sep { color: var(--text3); margin: 0 2px; }
+.about a, .about-link { color: var(--accent); text-decoration: none; background: none; border: 0; padding: 0; font: inherit; cursor: pointer; }
+.about a:hover, .about-link:hover { text-decoration: underline; }
+.legal-text { margin: 0; padding: 12px 14px; max-height: 62vh; overflow-y: auto; background: var(--canvas); border: 1px solid var(--sep); border-radius: var(--r-sm); color: var(--text2); font: 11.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-word; user-select: text; -webkit-user-select: text; cursor: text; }
